@@ -1,0 +1,94 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error, r2_score
+
+# --- 1. Data Cleaning and Preprocessing ---
+
+# Load the dataset
+df = pd.read_csv('electric_vehicles_spec_2025.csv.csv')
+
+# Drop the 'number_of_cells' column due to many missing values
+df_cleaned = df.drop(columns=['number_of_cells'])
+
+# Impute missing values for numerical columns with the median
+for col in ['torque_nm', 'towing_capacity_kg']:
+    median_val = df_cleaned[col].median()
+    df_cleaned[col].fillna(median_val, inplace=True)
+
+# Drop rows with any remaining missing values
+df_cleaned.dropna(inplace=True)
+
+# Clean and convert the 'cargo_volume_l' column to a numeric type
+def clean_cargo_volume(value):
+    try:
+        if isinstance(value, str):
+            return int(value.split(' ')[0])
+        return int(value)
+    except (ValueError, AttributeError):
+        return np.nan
+
+df_cleaned['cargo_volume_l'] = df_cleaned['cargo_volume_l'].apply(clean_cargo_volume)
+df_cleaned.dropna(subset=['cargo_volume_l'], inplace=True)
+df_cleaned['cargo_volume_l'] = df_cleaned['cargo_volume_l'].astype(int)
+
+
+# --- 2. Feature Selection and Engineering ---
+
+# Select features for the model
+features = [
+    'brand', 'top_speed_kmh', 'battery_capacity_kWh', 'torque_nm',
+    'efficiency_wh_per_km', 'acceleration_0_100_s', 'fast_charging_power_kw_dc',
+    'towing_capacity_kg', 'cargo_volume_l', 'seats', 'drivetrain',
+    'segment', 'length_mm', 'width_mm', 'height_mm', 'car_body_type'
+]
+
+X = df_cleaned[features]
+y = df_cleaned['range_km']
+
+# One-hot encode categorical features
+X = pd.get_dummies(X, drop_first=True)
+
+
+# --- 3. Model Training and Evaluation ---
+
+# Split the data into training (80%) and testing (20%) sets
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Initialize and train the Random Forest model
+# n_estimators=100 means the model will be built from 100 decision trees
+rf_model = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
+rf_model.fit(X_train, y_train)
+
+# Make predictions on the unseen test data
+y_pred = rf_model.predict(X_test)
+
+# Evaluate the model's performance
+mae = mean_absolute_error(y_test, y_pred)
+r2 = r2_score(y_test, y_pred)
+
+print("--- Model Evaluation Results ---")
+print(f"Mean Absolute Error (MAE): {mae:.2f} km")
+print(f"R-squared (R²): {r2:.2f}")
+print("--------------------------------")
+
+
+# --- 4. Feature Importance Analysis ---
+
+# Get and sort feature importances
+importances = rf_model.feature_importances_
+feature_names = X.columns
+feature_importance_df = pd.DataFrame({'feature': feature_names, 'importance': importances})
+feature_importance_df = feature_importance_df.sort_values(by='importance', ascending=False).head(15)
+
+# Plot the most important features
+plt.figure(figsize=(12, 8))
+sns.barplot(x='importance', y='feature', data=feature_importance_df, palette='rocket')
+plt.title('Top 15 Most Important Features for Predicting EV Range')
+plt.xlabel('Importance Score')
+plt.ylabel('Feature')
+plt.tight_layout()
+plt.savefig('predictive_model_feature_importance.png')
